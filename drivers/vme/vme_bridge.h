@@ -148,6 +148,11 @@ struct vme_bridge {
 			       size_t count, loff_t offset);
 	ssize_t (*master_write)(struct vme_master_resource *image, void *buf,
 				size_t count, loff_t offset);
+	ssize_t (*master_read8_rep)(struct vme_master_resource *image, void *buf,
+				    size_t count, loff_t offset);
+	ssize_t (*master_write8_rep)(struct vme_master_resource *image,
+				     const void *buf, size_t count,
+				     loff_t offset);
 	unsigned int (*master_rmw)(struct vme_master_resource *image,
 				   unsigned int mask, unsigned int compare,
 				   unsigned int swap, loff_t offset);
