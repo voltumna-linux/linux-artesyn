@@ -142,6 +142,9 @@ struct vme_bridge {
 			  unsigned long long,  u32, u32, u32);
 	ssize_t (*master_read)(struct vme_master_resource *, void *, size_t, loff_t);
 	ssize_t (*master_write)(struct vme_master_resource *, void *, size_t, loff_t);
+	ssize_t (*master_read8_rep)(struct vme_master_resource *, void *, size_t, loff_t);
+	ssize_t (*master_write8_rep)(struct vme_master_resource *, const void *, size_t,
+				     loff_t);
 	unsigned int (*master_rmw)(struct vme_master_resource *, unsigned int,
 				   unsigned int, unsigned int, loff_t);
 

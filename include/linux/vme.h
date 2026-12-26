@@ -150,6 +150,11 @@ int vme_master_get(struct vme_resource *, int *, unsigned long long *,
 	unsigned long long *, u32 *, u32 *, u32 *);
 ssize_t vme_master_read(struct vme_resource *, void *, size_t, loff_t);
 ssize_t vme_master_write(struct vme_resource *, void *, size_t, loff_t);
+/* Repeated single byte transfers at one offset; drivers can test the macro */
+#define VME_HAS_MASTER_REP8 1
+ssize_t vme_master_read8_rep(struct vme_resource *, void *, size_t, loff_t);
+ssize_t vme_master_write8_rep(struct vme_resource *, const void *, size_t,
+			      loff_t);
 unsigned int vme_master_rmw(struct vme_resource *, unsigned int, unsigned int,
 	unsigned int, loff_t);
 int vme_master_mmap(struct vme_resource *resource, struct vm_area_struct *vma);
