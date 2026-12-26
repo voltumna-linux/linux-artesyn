@@ -1345,6 +1345,107 @@ out:
 }
 
 /*
+ * Read count bytes from one address with single byte cycles, the way a
+ * byte-wide FIFO register is drained. Bus errors are collected once for the
+ * whole transfer: on -EIO the content of buf is undefined. The window lock is
+ * held for the whole transfer, so count should stay small.
+ */
+static ssize_t tsi148_master_read8_rep(struct vme_master_resource *image,
+				       void *buf, size_t count, loff_t offset)
+{
+	ssize_t retval = count;
+	unsigned long flags;
+	void __iomem *addr = image->kern_base + offset;
+	struct vme_bridge *tsi148_bridge;
+	struct tsi148_driver *bridge;
+
+	tsi148_bridge = image->parent;
+	bridge = tsi148_bridge->driver_priv;
+
+	if (!count)
+		return 0;
+
+	spin_lock_irqsave(&image->lock, flags);
+
+	if (err_chk) {
+		spin_lock(&bridge->error_lock);
+		/* Retire an older exception before starting this transfer. */
+		tsi148_clear_bus_error(tsi148_bridge);
+	}
+
+	ioread8_rep(addr, buf, count);
+
+	if (err_chk) {
+		/* VEOF or an unrelated exception can hide this transfer's fault.
+		 * Do not claim a byte count when completion is uncertain.
+		 */
+		if (tsi148_clear_bus_error(tsi148_bridge))
+			retval = -EIO;
+		spin_unlock(&bridge->error_lock);
+	}
+
+	spin_unlock_irqrestore(&image->lock, flags);
+
+	return retval;
+}
+
+/*
+ * Write count bytes to one address with single byte cycles, the way a
+ * byte-wide FIFO register is filled. The posted writes are flushed and
+ * checked for bus errors once, after the last one: on -EIO it is unknown how
+ * many of them reached the target.
+ */
+static ssize_t tsi148_master_write8_rep(struct vme_master_resource *image,
+					const void *buf, size_t count,
+					loff_t offset)
+{
+	ssize_t retval = count;
+	unsigned long flags;
+	void __iomem *addr = image->kern_base + offset;
+	struct vme_bridge *tsi148_bridge;
+	struct tsi148_driver *bridge;
+
+	tsi148_bridge = image->parent;
+	bridge = tsi148_bridge->driver_priv;
+
+	if (!count)
+		return 0;
+
+	spin_lock_irqsave(&image->lock, flags);
+
+	if (err_chk) {
+		spin_lock(&bridge->error_lock);
+		if (!bridge->flush_image || !bridge->flush_image->kern_base) {
+			spin_unlock(&bridge->error_lock);
+			spin_unlock_irqrestore(&image->lock, flags);
+			return -ENODEV;
+		}
+		/* Retire an older exception before starting this transfer. */
+		tsi148_clear_bus_error(tsi148_bridge);
+	}
+
+	iowrite8_rep(addr, buf, count);
+
+	/*
+	 * The PCI/X target preserves transfer ordering, so one read behind the
+	 * last posted write flushes all of them; see tsi148_master_write().
+	 */
+	if (err_chk) {
+		ioread16(bridge->flush_image->kern_base + 0x7F000);
+		/* VEOF or an unrelated exception can hide this transfer's fault.
+		 * Do not claim a byte count when completion is uncertain.
+		 */
+		if (tsi148_clear_bus_error(tsi148_bridge))
+			retval = -EIO;
+		spin_unlock(&bridge->error_lock);
+	}
+
+	spin_unlock_irqrestore(&image->lock, flags);
+
+	return retval;
+}
+
+/*
  * Perform an RMW cycle on the VME bus.
  *
  * Requires a previously configured master window, returns final value.
@@ -2464,6 +2565,8 @@ static int tsi148_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	tsi148_bridge->master_set = tsi148_master_set;
 	tsi148_bridge->master_read = tsi148_master_read;
 	tsi148_bridge->master_write = tsi148_master_write;
+	tsi148_bridge->master_read8_rep = tsi148_master_read8_rep;
+	tsi148_bridge->master_write8_rep = tsi148_master_write8_rep;
 	tsi148_bridge->master_rmw = tsi148_master_rmw;
 	tsi148_bridge->dma_list_add = tsi148_dma_list_add;
 	tsi148_bridge->dma_list_exec = tsi148_dma_list_exec;

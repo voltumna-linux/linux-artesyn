@@ -958,6 +958,44 @@ out:
 	return retval;
 }
 
+/*
+ * Read count bytes from one address with single byte cycles, the way a
+ * byte-wide FIFO register is drained.
+ */
+static ssize_t ca91cx42_master_read8_rep(struct vme_master_resource *image,
+	void *buf, size_t count, loff_t offset)
+{
+	void __iomem *addr = image->kern_base + offset;
+
+	if (count == 0)
+		return 0;
+
+	spin_lock(&image->lock);
+	ioread8_rep(addr, buf, count);
+	spin_unlock(&image->lock);
+
+	return count;
+}
+
+/*
+ * Write count bytes to one address with single byte cycles, the way a
+ * byte-wide FIFO register is filled.
+ */
+static ssize_t ca91cx42_master_write8_rep(struct vme_master_resource *image,
+	const void *buf, size_t count, loff_t offset)
+{
+	void __iomem *addr = image->kern_base + offset;
+
+	if (count == 0)
+		return 0;
+
+	spin_lock(&image->lock);
+	iowrite8_rep(addr, buf, count);
+	spin_unlock(&image->lock);
+
+	return count;
+}
+
 static unsigned int ca91cx42_master_rmw(struct vme_master_resource *image,
 	unsigned int mask, unsigned int compare, unsigned int swap,
 	loff_t offset)
@@ -1768,6 +1806,8 @@ static int ca91cx42_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	ca91cx42_bridge->master_set = ca91cx42_master_set;
 	ca91cx42_bridge->master_read = ca91cx42_master_read;
 	ca91cx42_bridge->master_write = ca91cx42_master_write;
+	ca91cx42_bridge->master_read8_rep = ca91cx42_master_read8_rep;
+	ca91cx42_bridge->master_write8_rep = ca91cx42_master_write8_rep;
 	ca91cx42_bridge->master_rmw = ca91cx42_master_rmw;
 	ca91cx42_bridge->dma_list_add = ca91cx42_dma_list_add;
 	ca91cx42_bridge->dma_list_exec = ca91cx42_dma_list_exec;
