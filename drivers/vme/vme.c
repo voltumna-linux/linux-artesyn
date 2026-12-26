@@ -746,6 +746,121 @@ ssize_t vme_master_write(struct vme_resource *resource, void *buf,
 EXPORT_SYMBOL(vme_master_write);
 
 /**
+ * vme_master_read8_rep - Read bytes repeatedly from one location on VME bus.
+ * @resource: Pointer to VME master resource.
+ * @buf: Pointer to buffer where data should be transferred.
+ * @count: Number of single byte cycles to perform.
+ * @offset: Offset into VME master window of the location to read.
+ *
+ * Perform count single byte read cycles, all at the same offset from the
+ * start of the VME master window, the way a byte-wide FIFO register is
+ * drained. A bridge that checks for bus errors does it once for the whole
+ * transfer, and it may hold a lock for all of it: keep count small.
+ *
+ * Return: count on success, -EINVAL if resource is not a VME master
+ *         resource or reading is not supported. -EFAULT returned if invalid
+ *         offset is provided, -EIO on a bus error, in which case the content
+ *         of buf is undefined. Hardware specific errors may also be returned.
+ */
+ssize_t vme_master_read8_rep(struct vme_resource *resource, void *buf,
+			     size_t count, loff_t offset)
+{
+	struct vme_bridge *bridge = find_bridge(resource);
+	struct vme_master_resource *image;
+	u8 *p = buf;
+	ssize_t retval;
+	size_t i;
+
+	if (!bridge->master_read) {
+		printk(KERN_WARNING "Reading from resource not supported\n");
+		return -EINVAL;
+	}
+
+	if (resource->type != VME_MASTER) {
+		printk(KERN_ERR "Not a master resource\n");
+		return -EINVAL;
+	}
+
+	image = list_entry(resource->entry, struct vme_master_resource, list);
+
+	if (offset < 0 || offset >= vme_get_size(resource)) {
+		printk(KERN_WARNING "Invalid Offset\n");
+		return -EFAULT;
+	}
+
+	if (bridge->master_read8_rep)
+		return bridge->master_read8_rep(image, buf, count, offset);
+
+	/* No bridge support: one ordinary single byte transfer per cycle */
+	for (i = 0; i < count; i++) {
+		retval = bridge->master_read(image, p + i, 1, offset);
+		if (retval != 1)
+			return retval < 0 ? retval : -EIO;
+	}
+
+	return count;
+}
+EXPORT_SYMBOL(vme_master_read8_rep);
+
+/**
+ * vme_master_write8_rep - Write bytes repeatedly to one location on VME bus.
+ * @resource: Pointer to VME master resource.
+ * @buf: Pointer to buffer holding data to transfer.
+ * @count: Number of single byte cycles to perform.
+ * @offset: Offset into VME master window of the location to write.
+ *
+ * Perform count single byte write cycles, all at the same offset from the
+ * start of the VME master window, the way a byte-wide FIFO register is
+ * filled. A bridge that checks for bus errors does it once for the whole
+ * transfer, and it may hold a lock for all of it: keep count small.
+ *
+ * Return: count on success, -EINVAL if resource is not a VME master
+ *         resource or writing is not supported. -EFAULT returned if invalid
+ *         offset is provided, -EIO on a bus error, in which case it is
+ *         unknown how many bytes reached the target. Hardware specific
+ *         errors may also be returned.
+ */
+ssize_t vme_master_write8_rep(struct vme_resource *resource, const void *buf,
+			      size_t count, loff_t offset)
+{
+	struct vme_bridge *bridge = find_bridge(resource);
+	struct vme_master_resource *image;
+	const u8 *p = buf;
+	ssize_t retval;
+	size_t i;
+
+	if (!bridge->master_write) {
+		printk(KERN_WARNING "Writing to resource not supported\n");
+		return -EINVAL;
+	}
+
+	if (resource->type != VME_MASTER) {
+		printk(KERN_ERR "Not a master resource\n");
+		return -EINVAL;
+	}
+
+	image = list_entry(resource->entry, struct vme_master_resource, list);
+
+	if (offset < 0 || offset >= vme_get_size(resource)) {
+		printk(KERN_WARNING "Invalid Offset\n");
+		return -EFAULT;
+	}
+
+	if (bridge->master_write8_rep)
+		return bridge->master_write8_rep(image, buf, count, offset);
+
+	/* No bridge support: one ordinary single byte transfer per cycle */
+	for (i = 0; i < count; i++) {
+		retval = bridge->master_write(image, (void *)p + i, 1, offset);
+		if (retval != 1)
+			return retval < 0 ? retval : -EIO;
+	}
+
+	return count;
+}
+EXPORT_SYMBOL(vme_master_write8_rep);
+
+/**
  * vme_master_rmw - Perform read-modify-write cycle.
  * @resource: Pointer to VME master resource.
  * @mask: Bits to be compared and swapped in operation.
